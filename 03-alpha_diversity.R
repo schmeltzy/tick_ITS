@@ -11,6 +11,8 @@ library(tibble)
 library(emmeans)
 library(ggpubfigs)
 library(svglite)
+library(EnvStats)
+library(car)
 
 #set seed for reproducibility
 set.seed(123)
@@ -27,6 +29,8 @@ ticks <- subset_samples(ps.rare, Type=="BLT")
 plot_richness(ticks, x="Lifestage", measures=c("Shannon"), color="Treatment") +
   facet_grid(~Habitat+Season)
 
+
+#resuming with original model
 #calculate shannon diversity (richness and evenness)
 alphadiv <- phyloseq::estimate_richness(ticks, measures = c("Shannon")) %>%
   rownames_to_column(var = "Unique_Specimen_ID") %>%
@@ -34,28 +38,26 @@ alphadiv <- phyloseq::estimate_richness(ticks, measures = c("Shannon")) %>%
 
 #Look at distribution and test for normality
 hist(alphadiv$Shannon) #normal-ish
-shapiro.test(alphadiv$Shannon) #is normal W = 0.98223, p = 0.07, will move forward with linear model
+shapiro.test(alphadiv$Shannon) # normal W = 0.98223, p = 0.07, will move forward with linear model
 
 
 #=========================
 
 # 1. Broad Landscape Scale 
-global_model <- lm(Shannon ~ Habitat + Habitat:Treatment + Habitat:Season + Habitat:Treatment*Lifestage, data = alphadiv)
+global_model <- lm(Shannon ~ Habitat/Treatment*Lifestage + Season, data = alphadiv)
 shapiro.test(residuals(global_model)) #residuals normal
 
 global_lm_shan <- broom::tidy(anova(global_model)) # Habitat and Treatment and Lifestage interactions significant 
 global_lm_shan$Metric <- "Shannon"
 
 # 2. Micro Scale (To isolate effects within that single life stage)
-sex_model <- lm(Shannon ~ Habitat + Habitat:Treatment + Season + Sex, 
+sex_model <- lm(Shannon ~ Habitat/Treatment + Season + Sex, 
                 data = subset(alphadiv, Lifestage == "adult")) # Replace 'adult' if it's a different stage
 shapiro.test(residuals(sex_model)) #residuals normal
 
-sex_lm_shan <- broom::tidy(anova(sex_model)) # Sex NS
+sex_lm_shan <- broom::tidy(anova(sex_model)) # Sex and Season NS
 sex_lm_shan$Metric <- "Shannon"
 
-#check out means across treatments and seasons
-emmip(global_model, Habitat ~ Treatment | Lifestage*Season)
 
 # pairwise comparisons
 global_mod_shannon_pw <- emmeans(global_model, pairwise ~ Treatment, adjust = "tukey") 
@@ -77,7 +79,7 @@ global_mod_shannon_pw3$Metric <- "Shannon"
 
 
 # linear model shannon diversity
-mod.shannon <- glm(Shannon ~ Habitat + Treatment*Lifestage + Season, data=alphadiv)
+mod.shannon <- glm(Shannon ~ Habitat/Treatment*Lifestage + Season, data=alphadiv)
 shapiro.test(residuals(mod.shannon)) # residuals normal
 
 glm_shan <- broom::tidy(anova(mod.shannon)) # Habitat and Treatment significant 
@@ -202,3 +204,94 @@ ggplot2::ggsave(here::here("output/alphas.plot.png"), plot.alpha,
                 height = 300, width = 500, units = "mm",
                 scale = 0.5, dpi = 1000)
 
+
+#############################################check design for Reviewers
+ticks.df <- sample_data(ticks) |>
+  transform(
+    Habitat = factor(Habitat),
+    Treatment = factor(Treatment),
+    combined_groups = interaction(
+      Habitat, Treatment,
+      sep = "_",
+      drop = TRUE
+    ),
+    Season = factor(Season, levels = c("spring", "fall")),
+    Lifestage = factor(Lifestage)
+  )
+
+with(ticks.df, table(combined_groups, Season, Lifestage))
+xtabs(~ Season + Lifestage, data = ticks.df)
+xtabs(~ combined_groups + Season + Lifestage, data = ticks.df)
+
+#split up into groups
+## adults only
+adults <- subset_samples(ticks, Lifestage=="adult")
+plot_richness(adults, x="Season", measures=c("Shannon"), color="Treatment") +
+  facet_grid(~Habitat*Treatment)
+
+#calculate shannon diversity (richness and evenness)
+alphadiv.adults <- phyloseq::estimate_richness(adults, measures = c("Shannon")) %>%
+  rownames_to_column(var = "Unique_Specimen_ID") %>%
+  left_join(as.data.frame(sample_data(adults)), by = "Unique_Specimen_ID")
+
+#Look at distribution and test for normality
+hist(alphadiv.adults$Shannon) #normal-ish? Definitely left-skewed (negative skew)
+shapiro.test(alphadiv.adults$Shannon) # normal W = 0.98032, p = 0.1
+
+# 1. Broad Scale 
+adult_model <- lm(Shannon ~ Habitat/Treatment * Season + Sex, data = alphadiv.adults)
+shapiro.test(residuals(adult_model)) #residuals normal W =0.98539 p=2.012
+#check residuals distribution visually
+par(mfrow = c(2, 2))
+plot(adult_model) #line is pretty flat for res v. fitted and scale so lm works
+
+#check variance homogeneity
+leveneTest(Shannon ~ interaction(Habitat, Treatment, Season, Sex, drop = TRUE), 
+           data = alphadiv.adults) #variance doesn't differ across groups so we're good
+plot(adult_model, which = c(1, 3))
+
+adult_lm_shan <- broom::tidy(Anova(adult_model, type = "II")) # Habitat and Treatment interactions significant
+adult_lm_shan$Metric <- "Shannon"
+
+#compare treatments nested within habitat & season etc.
+emm.adults <- emmeans(adult_model, ~ Treatment | Habitat * Season)
+pairs(emm.adults, adjust = "tukey")
+
+adult_mod_shannon_pw <- pairs(emm.adults, adjust = "tukey")
+adult_mod_shannon_pw <- broom::tidy(adult_mod_shannon_pw, conf.int = TRUE)
+adult_mod_shannon_pw <- rstatix::add_significance(data = as.data.frame(adult_mod_shannon_pw), p.col = "adj.p.value")
+adult_mod_shannon_pw$Metric <- "Shannon"
+
+##these are the same as my original nested model
+
+##moving on to spring forest
+spring.forest <- subset_samples(ticks, Season=="spring" & Habitat == "forested")
+plot_richness(spring.forest, x="Treatment", measures=c("Shannon"), color="Lifestage")+
+  facet_grid(~Lifestage)
+
+#calculate shannon diversity (richness and evenness)
+alphadiv.spring <- phyloseq::estimate_richness(spring.forest, measures = c("Shannon")) %>%
+  rownames_to_column(var = "Unique_Specimen_ID") %>%
+  left_join(as.data.frame(sample_data(spring.forest)), by = "Unique_Specimen_ID")
+
+#Look at distribution and test for normality
+hist(alphadiv.spring$Shannon) #looks normal
+shapiro.test(alphadiv.spring$Shannon) # normal W = 0.96994, p = 0.2519
+
+# 1. broad first scale (lifestage and treatment only)
+spring_model <- lm(Shannon ~ Lifestage * Treatment, data = alphadiv.spring)
+shapiro.test(residuals(spring_model)) #residuals normal W =0.97989 p=0.5741
+#check residuals distribution visually
+par(mfrow = c(2, 2))
+plot(spring_model) #line is pretty flat for res v. fitted and scale so lm works fine
+
+#check variance homogeneity
+leveneTest(Shannon ~ interaction(Lifestage, Treatment, drop = TRUE), 
+           data = alphadiv.spring) #variance doesn't differ across groups so we're good
+plot(spring_model, which = c(1, 3))
+
+spring_lm_shan <- broom::tidy(Anova(spring_model, type = "II")) # Habitat and Treatment interactions significant
+spring_lm_shan$Metric <- "Shannon"
+
+
+################################################# end check
