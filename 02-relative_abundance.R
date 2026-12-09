@@ -308,7 +308,7 @@ path.pruned <- prune_samples(sample_sums(ps.pathogens@otu_table) > 0, ps.pathoge
 
 #put treatments and lifestage in order for the plot (first need to change the names and then relevel)
 sample_data(path.pruned)$Treatment[sample_data(path.pruned)$Treatment == "unmanaged"] <- "unburned"
-#sample_data(path.pruned)$Treatment[sample_data(path.pruned)$Treatment == "burned"] <- "burned"
+sample_data(path.pruned)$Treatment[sample_data(path.pruned)$Treatment == "burned"] <- "burned"
 sample_data(path.pruned)$Treatment[sample_data(path.pruned)$Treatment == "unmowed"] <- "unmanaged"
 sample_data(path.pruned)$Treatment[sample_data(path.pruned)$Treatment == "mowed"] <- "managed"
 
@@ -405,6 +405,11 @@ total.abund.life.unmowed <- melt %>%
   summarise(total = sum(Abundance), .by = Lifestage, Treatment = "unmowed") %>%
   arrange()
 
+total.abund.life.burned <- melt %>%
+  filter(Treatment == "burned") %>%
+  summarise(total = sum(Abundance), .by = Lifestage, Treatment = "burned") %>%
+  arrange()
+
 total.abund.life.unmanaged <- melt %>%
   filter(Treatment == "unmanaged") %>%
   summarise(total = sum(Abundance), .by = Lifestage, Treatment = "unmanaged") %>%
@@ -414,10 +419,10 @@ total.abund.life.unmanaged <- melt %>%
 rbind(kw_Season, kw_Habitat, kw_Lifestage, kw_Sex, kw_Treatment) -> kw_output
 write.csv(kw_output, here::here("output/kw_output.csv"))
 
-rbind(dunn_Lifestage) -> dunn_output
+rbind(dunn_Treatment, dunn_Lifestage) -> dunn_output
 write.csv(dunn_output, here::here("output/dunn_output.csv"))
 
-rbind(total.abund.life.mowed, total.abund.life.unmowed, total.abund.life.unmanaged) -> total.abund.life.output
+rbind(total.abund.life.mowed, total.abund.life.unmowed, total.abund.life.burned, total.abund.life.unmanaged) -> total.abund.life.output
 write.csv(total.abund.life.output, here::here("output/total_abundance_lifestage_pathogens.csv"))
 
 bind_rows(means.hab, means.life, means.treatment, means.season, means.sex) -> means.all.output
