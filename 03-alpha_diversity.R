@@ -44,7 +44,7 @@ shapiro.test(alphadiv$Shannon) # normal W = 0.98223, p = 0.07, will move forward
 #=========================
 
 # 1. Broad Landscape Scale 
-global_model <- lm(Shannon ~ Habitat/Treatment*Lifestage + Season, data = alphadiv)
+global_model <- lmer(Shannon ~ Habitat/Treatment + Habitat/Treatment*Lifestage + Season, data = alphadiv)
 shapiro.test(residuals(global_model)) #residuals normal
 
 global_lm_shan <- broom::tidy(anova(global_model)) # Habitat and Treatment and Lifestage interactions significant 
@@ -60,17 +60,17 @@ sex_lm_shan$Metric <- "Shannon"
 
 
 # pairwise comparisons
-global_mod_shannon_pw <- emmeans(global_model, pairwise ~ Treatment, adjust = "tukey") 
+global_mod_shannon_pw <- emmeans(global_model, pairwise ~ Habitat/Treatment, adjust = "tukey") 
 global_mod_shannon_pw <- broom::tidy(global_mod_shannon_pw$contrasts)
 global_mod_shannon_pw <- rstatix::add_significance(data = as.data.frame(global_mod_shannon_pw), p.col = "adj.p.value")
 global_mod_shannon_pw$Metric <- "Shannon"
 
-global_mod_shannon_pw2 <- emmeans(global_model, pairwise ~ Treatment | Lifestage, adjust = "tukey") 
+global_mod_shannon_pw2 <- emmeans(global_model, pairwise ~ Habitat/Treatment | Lifestage, adjust = "tukey") 
 global_mod_shannon_pw2 <- broom::tidy(global_mod_shannon_pw2$contrasts)
 global_mod_shannon_pw2 <- rstatix::add_significance(data = as.data.frame(global_mod_shannon_pw2), p.col = "adj.p.value")
 global_mod_shannon_pw2$Metric <- "Shannon"
 
-global_mod_shannon_pw3 <- emmeans(global_model,pairwise ~ Treatment + Season | Lifestage, adjust = "tukey") 
+global_mod_shannon_pw3 <- emmeans(global_model,pairwise ~ Treatment | Lifestage, adjust = "tukey") 
 global_mod_shannon_pw3 <- broom::tidy(global_mod_shannon_pw3$contrasts)
 global_mod_shannon_pw3 <- rstatix::add_significance(data = as.data.frame(global_mod_shannon_pw3), p.col = "adj.p.value")
 global_mod_shannon_pw3$Metric <- "Shannon"
@@ -196,12 +196,12 @@ plot.alpha
 plot.alpha <- plot.alpha + 
   facet_grid(~Habitat, scales = "free", space = "free")+
   theme(strip.text = element_text(size = 12, face = "bold"))+
-  labs(color = "Treatment") + xlab("Lifestage")
+  labs(color = "Treatment") + xlab("Lifestage") + ylab("Shannon Diversity Index")
 plot.alpha
 
 #save plot
-ggplot2::ggsave(here::here("output/alphas.plot.png"), plot.alpha,
-                height = 300, width = 500, units = "mm",
+ggplot2::ggsave(here::here("output/alphas.plot.svg"), plot.alpha,
+                height = 400, width = 400, units = "mm",
                 scale = 0.5, dpi = 1000)
 
 
@@ -293,5 +293,6 @@ plot(spring_model, which = c(1, 3))
 spring_lm_shan <- broom::tidy(Anova(spring_model, type = "II")) # Habitat and Treatment interactions significant
 spring_lm_shan$Metric <- "Shannon"
 
+## these are also the same as my original nested model
 
 ################################################# end check
