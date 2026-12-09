@@ -294,7 +294,8 @@ tax_table(ps.trans) <- tax_table(tax)
 
 ps.pathogens <- subset_taxa(ps.trans, Family == "Cordycipitaceae" |
                               Family == "Ophiocordycipitaceae" |
-                              Family == "Clavicipitaceae")
+                              Family == "Clavicipitaceae" |
+                              Family == "Polycephalomycetaceae")
 
 # ps.pathogens <- subset_taxa(ps.trans, Genus == "Metarhizium" | 
 #                               Genus == "Beauveria" | 
@@ -325,7 +326,7 @@ tax_table(path.pruned) <- tax_table(as.matrix(tax_df))
 
 ## entomopathogen relative abundance figure
 plot.entos <- plot_bar(path.pruned, x="Lifestage", fill = "Genus") +
-  facet_grid(~Treatment, scales = "free_x", space = "free_x") +
+  facet_grid(~Habitat+Treatment, scales = "free_x", space = "free_x") +
   geom_bar(stat="identity")+
   scale_fill_manual(values = sample_colors)
 plot.entos <- plot.entos + theme_bw(base_line_size = 1, base_rect_size = 1) +
@@ -344,7 +345,7 @@ ggplot2::ggsave(here::here("output/plot.entos.png"), plot.entos,
 #we don't have a lot of replication but we can see if we can do stats
 melt <- psmelt(ps.pathogens)
 melt %>%
-  select(Sample, Abundance, Treatment, Genus, Season, Sex, Habitat, Lifestage) -> melt
+  dplyr::select(Sample, Abundance, Treatment, Family, Season, Sex, Habitat, Lifestage) -> melt
 
 #look at distrbution
 hist(melt$Abundance) #definitely not normal
