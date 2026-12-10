@@ -409,6 +409,7 @@ plot.entos <- ggplot(df.bubble, aes(x = Lifestage_label, y = Genus, size = MeanA
   ylab("Genus")
 
 plot.entos
+
 ggplot2::ggsave(here::here("output/plot.entos.png"), plot.entos,
                 height = 400, width = 600, units = "mm",
                 scale = 0.5, dpi = 1000)
