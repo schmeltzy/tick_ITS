@@ -17,6 +17,7 @@ library(ggh4x)
 set.seed(123)
 
 
+
 ## load phyloseq object
 ps <- readRDS(here::here("output/og.ps.rds"))
 ps.rare <- rarefy_even_depth(ps, sample.size = 2008, rngseed = 999) #97 ASVs removed, 16 samples removed
