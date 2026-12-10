@@ -11,6 +11,7 @@ library(dplyr)
 library(rstatix)
 library(broom)
 library(tidyr)
+library(ggh4x)
 
 #set seed for reproducibility
 set.seed(123)
@@ -39,39 +40,13 @@ sample_sums(ps.trans)
 ps.trans <- name_na_taxa(ps.trans, include_rank = FALSE, na_label = "Unclassified <tax>")
 tax_table(ps.trans)
 
-
-#make a quick lil plot of things glommed by Phylum
-
 #sample colors
 sample_colors <- c("#4E79A7","#F28E2B","#E15759","#76B7B2","#59A14F","#EDC948","#B07AA1","#FF9DA7","#9C755F","darkblue","#BAB0AC","#AA4499","#661100","black")
+rev_sample_colors <- rev(c("#4E79A7","#F28E2B","#E15759","#76B7B2","#59A14F","#EDC948","#B07AA1","#FF9DA7","#9C755F","darkblue","#BAB0AC","#AA4499","#661100","black"))
 tol12 <- c("#332288", "#6699CC", "#88CCEE", "#44AA99", "#117733", "#999933", 
            "#DDCC77", "#661100", "#CC6677", "#AA4499", "#882255", "#CCBB44","black") 
 
-ps.phy <- tax_glom(ps.trans, taxrank = "Phylum", NArm = FALSE)
-plot_bar(ps.phy, fill = "Phylum") +
-  scale_fill_manual(values = sample_colors) 
 
-##prune to get most abundant taxa 
-top30 <- names(sort(taxa_sums(ps.trans), decreasing = TRUE))[1:30] 
-ps.top30 <- prune_taxa(top30, ps.trans)
-
-#make individual tickID a factor
-ps.top30@sam_data$Specimen_ID <- as.factor(ps.top30@sam_data$Specimen_ID)
-
-## Plot relative abundance ====
-ps.top30 <- tax_glom(ps.top30, taxrank = "Family", NArm = FALSE)
-
-plot.relAbund <- plot_bar(ps.top30, x="Specimen_ID", fill="Family") +
-  #facet_grid(vars(Habitat), scales = "free_x") + 
-  scale_fill_manual(values = tol12) 
-plot.relAbund <- plot.relAbund + theme_bw(base_line_size = 1, base_rect_size = 1.5) + 
-  theme(axis.text.x = element_text(size = 0, angle = 90), 
-        axis.text.y = element_text(face = "bold", size = 11.5), title = element_text(face = "bold")) + xlab("Sample") + ylab("Relative Abundance (%)") +
-  labs(title = "Top 30 most abundant tick-associated fungi") + theme(strip.text = element_text(face = "bold", size = 11)) +
-  labs(fill = "Family") 
-plot.relAbund
-
-#we see some Hypocreales in there
 
 #melt at genus level
 ps_trans_genus_melt <- ps.trans %>%
@@ -207,7 +182,7 @@ ggplot2::ggsave(here::here("output/plot_forest_relabund.png"), plot_forest,
                 height = 500, width = 500, units = "mm",
                 scale = 0.5, dpi = 1000)
 
-#==============
+#====================
 #now with open data
 #melt at genus level
 ps_trans_open_melt <- open %>%
@@ -277,7 +252,6 @@ ggplot2::ggsave(here::here("output/plot_open_relabund.png"), plot_open,
 ## Subset into the 4 we know about (mostly)
 ##change for revisions to look at higher taxonomic level
 
-#ps.pathogens <- subset_taxa(ps.trans, Order == "Hypocreales")
 #let's do specific Hypocreales families first
 ## need to update taxon info for Paecilomyces because it was recently moved into Hypocreales
 
@@ -325,11 +299,11 @@ tax_df$Species <- paste(tax_df$Genus, tax_df$Species, sep = " ")
 tax_table(path.pruned) <- tax_table(as.matrix(tax_df))
 
 ## entomopathogen relative abundance figure
-plot.entos <- plot_bar(path.pruned, x="Lifestage", fill = "Genus") +
+plot.totals <- plot_bar(path.pruned, x="Lifestage", fill = "Genus") +
   facet_grid(~Habitat+Treatment, scales = "free_x", space = "free_x") +
   geom_bar(stat="identity")+
   scale_fill_manual(values = sample_colors)
-plot.entos <- plot.entos + theme_bw(base_line_size = 1, base_rect_size = 1) +
+plot.totals <- plot.totals + theme_bw(base_line_size = 1, base_rect_size = 1) +
   theme(axis.text = element_text(face = "bold", size = 14), 
         axis.title = element_text(face = "bold", size = 14), 
         title = element_text(face = "bold")) +
@@ -337,12 +311,138 @@ plot.entos <- plot.entos + theme_bw(base_line_size = 1, base_rect_size = 1) +
         axis.text.y = element_text(face = "bold", size = 11.5), title = element_text(face = "bold")) + xlab("Life Stage") + ylab("Relative Abundance (%)") +
   theme(strip.text = element_text(face = "bold", size = 11)) +
   theme(legend.position = "right", legend.text = element_text(face = "bold", size = 10))
+plot.totals
+
+
+##we should probably plot these as mean relative abundance since we have a higher sample size now
+#agglomerate to genus
+# 1. Melt path.pruned directly (no tax_glom needed—dplyr handles the exact Genus summation)
+df.melted <- psmelt(path.pruned)
+
+# 2. Sum relative abundance by Genus WITHIN each individual sample first
+df.sample.genus <- df.melted %>%
+  group_by(Sample, Habitat, Treatment, Lifestage, Genus) %>%
+  summarise(SampleAbundance = sum(Abundance, na.rm = TRUE), .groups = "drop")
+
+# 3. Calculate true sample counts (n) per Habitat, Treatment, and Lifestage
+sample_counts <- df.sample.genus %>%
+  distinct(Sample, Habitat, Treatment, Lifestage) %>%
+  count(Habitat, Treatment, Lifestage, name = "n") %>%
+  mutate(Lifestage_label = paste0(Lifestage, "\n(n=", n, ")"))
+
+# Preserve original Lifestage factor order if Lifestage is already an ordered factor
+if (is.factor(df.melted$Lifestage)) {
+  sample_counts <- sample_counts %>%
+    arrange(Lifestage) %>%
+    mutate(Lifestage_label = factor(Lifestage_label, levels = unique(Lifestage_label)))
+}
+
+# 4. Join counts, compute true group means across samples, and reorder Genus
+df.bubble <- df.sample.genus %>%
+  left_join(sample_counts, by = c("Habitat", "Treatment", "Lifestage")) %>%
+  group_by(Lifestage_label, Habitat, Treatment, Genus) %>%
+  summarise(MeanAbundance = mean(SampleAbundance, na.rm = TRUE), .groups = "drop") %>%
+  filter(MeanAbundance > 0) %>%
+  mutate(Genus = reorder(Genus, MeanAbundance, FUN = sum))
+
+# 5. Define target genera and find their exact y-axis row positions
+target_genera <- c("Beauveria", "Metarhizium", "Lecanicillium", "Paecilomyces")
+
+highlight_df <- data.frame(
+  Genus = levels(df.bubble$Genus),
+  y_pos = seq_along(levels(df.bubble$Genus))
+) %>%
+  filter(Genus %in% target_genera)
+
+# 6. Calculate horizontal divider positions
+y_dividers <- seq(1.5, length(unique(df.bubble$Genus)) - 0.5, by = 1)
+
+# 7. Build the plot (identical styling to your current code)
+plot.entos <- ggplot(df.bubble, aes(x = Lifestage_label, y = Genus, size = MeanAbundance, color = MeanAbundance)) +
+  ggh4x::facet_nested(
+    ~Habitat + Treatment,
+    scales = "free_x",
+    space = "free_x",
+    nest_line = element_line(linetype = 1, linewidth = 0.6),
+    strip = strip_nested(
+      background_x = elem_list_rect(fill = c("grey85", "grey95")),
+      by_layer_x = TRUE
+    )
+  ) +
+  geom_rect(
+    data = highlight_df,
+    aes(ymin = y_pos - 0.5, ymax = y_pos + 0.5),
+    xmin = -Inf, xmax = Inf,
+    fill = "gold", alpha = 0.25,
+    inherit.aes = FALSE
+  ) +
+  geom_hline(yintercept = y_dividers, color = "grey80", linewidth = 0.4) +
+  geom_point(alpha = 0.9) +
+  scale_color_gradient(
+    low = "lightgreen",
+    high = "#08306B",
+    name = "Mean Relative\nAbundance (%)"
+  ) +
+  scale_size_continuous(
+    range = c(2, 12),
+    name = "Mean Relative\nAbundance (%)"
+  ) +
+  guides(
+    color = guide_colorbar(barwidth = 1.2, barheight = 10, order = 1),
+    size = "none"
+  ) +
+  theme_bw(base_line_size = 1, base_rect_size = 1) +
+  theme(
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank(),
+    axis.text = element_text(face = "bold", size = 14), 
+    axis.title = element_text(face = "bold", size = 14), 
+    title = element_text(face = "bold"),
+    axis.text.x = element_text(face = "bold", size = 11.5, angle = 45, hjust = 1, vjust = 1), 
+    axis.text.y = element_text(face = "bold", size = 11.5),
+    strip.text = element_text(face = "bold", size = 11),
+    legend.position = "right", 
+    legend.text = element_text(face = "bold", size = 10),
+    legend.title = element_text(face = "bold", size = 11)
+  ) + 
+  xlab("Life Stage") + 
+  ylab("Genus")
+
 plot.entos
 ggplot2::ggsave(here::here("output/plot.entos.png"), plot.entos,
                 height = 400, width = 600, units = "mm",
                 scale = 0.5, dpi = 1000)
 
-#we don't have a lot of replication but we can see if we can do stats
+
+##let's do means for just this subset of n=35
+melt.prune <- psmelt(path.pruned)
+melt.prune %>%
+  dplyr::select(Sample, Abundance, Treatment, Family, Season, Sex, Habitat, Lifestage) -> melt.prune
+
+means.life.prune <- melt.prune %>%
+  summarise(mean = mean(Abundance), sd = sd(Abundance), .by = Lifestage) %>%
+  arrange()
+means.season.prune <- melt.prune %>%
+  summarise(mean = mean(Abundance), sd = sd(Abundance), .by = Season) %>%
+  arrange()
+means.hab.prune <- melt.prune %>%
+  summarise(mean = mean(Abundance), sd = sd(Abundance), .by = Habitat) %>%
+  arrange()
+means.treatment.prune <- melt.prune %>%
+  summarise(mean = mean(Abundance), sd = sd(Abundance), .by = Treatment) %>%
+  arrange()
+means.sex.prune <- melt.prune %>%
+  summarise(mean = mean(Abundance), sd = sd(Abundance), .by = Sex) %>%
+  arrange()
+
+#save this output
+bind_rows(means.hab.prune, means.life.prune, means.treatment.prune, means.season.prune, means.sex.prune) -> means.pruned.output
+write.csv(means.pruned.output, here::here("output/means_pruned_pathogens.csv"))
+
+
+
+#we don't have a lot of replication but we can see if we can do stats (across all tick samples)
+#tick n=133
 melt <- psmelt(ps.pathogens)
 melt %>%
   dplyr::select(Sample, Abundance, Treatment, Family, Season, Sex, Habitat, Lifestage) -> melt
