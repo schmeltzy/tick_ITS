@@ -28,6 +28,7 @@ ps.rare <- readRDS(here::here("output/ps.rare.rds"))
 ####let's subset to just look at ticks (not soil)
 
 ticks <- subset_samples(ps.rare, Type=="BLT")
+nonrare.ticks <- subset_samples(ps, Type=="BLT") #just to see if we lose any EPF
 
 
 ## Transform to relative abundance ====
@@ -249,7 +250,6 @@ ggplot2::ggsave(here::here("output/plot_open_relabund.png"), plot_open,
 #===============================
 
 ## Let's try to just look at some of the entomopathogens
-## Subset into the 4 we know about (mostly)
 ##change for revisions to look at higher taxonomic level
 
 #let's do specific Hypocreales families first
@@ -277,8 +277,36 @@ ps.pathogens <- subset_taxa(ps.trans, Family == "Cordycipitaceae" |
 #                               Genus == "Cordyceps" |
 #                               Genus == "Paecilomyces" )
 
+# ##we'll do it for the non-rarefied one too just to check everything
+# #let's do specific Hypocreales families first
+# ## need to update taxon info for Paecilomyces because it was recently moved into Hypocreales
+# 
+# tax.nonrare <- as(tax_table(nonrare.ticks), "matrix")
+# idx.nonrare <- which(tax.nonrare[, "Genus"] == "Paecilomyces")
+# #update Class, Order, and Family for those rows
+# tax.nonrare[idx.nonrare, "Class"]  <- "Sordariomycetes"
+# tax.nonrare[idx.nonrare, "Order"]  <- "Hypocreales"
+# tax.nonrare[idx.nonrare, "Family"] <- "Clavicipitaceae"
+# 
+# #reassign back to the phyloseq object
+# tax_table(nonrare.ticks) <- tax_table(tax.nonrare)
+# 
+# 
+# nonrare.paths <- subset_taxa(nonrare.ticks, Family == "Cordycipitaceae" |
+#                               Family == "Ophiocordycipitaceae" |
+#                               Family == "Clavicipitaceae" |
+#                               Family == "Polycephalomycetaceae")
+# #trim samples to just get the ones with entos
+# nonrare.paths.pruned <- prune_samples(sample_sums(nonrare.paths@otu_table) > 0, nonrare.paths) #37 samples, 28 ento ASVs
+# #compare to other phyloseq obj
+# setdiff(taxa_names(nonrare.paths.pruned), taxa_names(path.pruned)) #ASV617 Marquandomyces marquandii (not different)
+# setdiff(sample_names(nonrare.paths.pruned), sample_names(path.pruned)) #"SBUTadult25Mfall" "SBUTadult5Mfall" so 2 fall adults in untreated sugarbush
+
+
+
+
 #trim samples to just get the ones with entos
-path.pruned <- prune_samples(sample_sums(ps.pathogens@otu_table) > 0, ps.pathogens)
+path.pruned <- prune_samples(sample_sums(ps.pathogens@otu_table) > 0, ps.pathogens) #35 samples, 27 ento ASVs
 
 #put treatments and lifestage in order for the plot (first need to change the names and then relevel)
 sample_data(path.pruned)$Treatment[sample_data(path.pruned)$Treatment == "unmanaged"] <- "unburned"
@@ -344,6 +372,10 @@ df.bubble <- df.sample.genus %>%
   summarise(MeanAbundance = mean(SampleAbundance, na.rm = TRUE), .groups = "drop") %>%
   filter(MeanAbundance > 0) %>%
   mutate(Genus = reorder(Genus, MeanAbundance, FUN = sum))
+
+##save this
+write.csv(df.bubble, here::here("output/means_genus_pathogen_bubbles.csv"))
+
 
 # 5. Define target genera and find their exact y-axis row positions
 target_genera <- c("Beauveria", "Metarhizium", "Lecanicillium", "Paecilomyces")
@@ -417,29 +449,45 @@ ggplot2::ggsave(here::here("output/plot.entos.png"), plot.entos,
 
 ##let's do means for just this subset of n=35
 melt.prune <- psmelt(path.pruned)
-melt.prune %>%
-  dplyr::select(Sample, Abundance, Treatment, Family, Season, Sex, Habitat, Lifestage) -> melt.prune
+sample_totals <- melt.prune %>%
+  dplyr::summarise(
+    Total_Pathogen_Abund = sum(Abundance, na.rm = TRUE),
+    .by = c(Sample, Treatment, Season, Sex, Habitat, Lifestage)
+  )
 
-means.life.prune <- melt.prune %>%
-  summarise(mean = mean(Abundance), sd = sd(Abundance), .by = Lifestage) %>%
+#melt.prune %>%
+#  dplyr::select(Sample, Abundance, Treatment, Family, Season, Sex, Habitat, Lifestage) -> melt.prune
+
+means.life.prune <- sample_totals %>%
+  dplyr::summarise(mean = mean(Total_Pathogen_Abund), sd = sd(Total_Pathogen_Abund), .by = Lifestage) %>%
   arrange()
-means.season.prune <- melt.prune %>%
-  summarise(mean = mean(Abundance), sd = sd(Abundance), .by = Season) %>%
+means.season.prune <- sample_totals %>%
+  dplyr::summarise(mean = mean(Total_Pathogen_Abund), sd = sd(Total_Pathogen_Abund), .by = Season) %>%
   arrange()
-means.hab.prune <- melt.prune %>%
-  summarise(mean = mean(Abundance), sd = sd(Abundance), .by = Habitat) %>%
+means.hab.prune <- sample_totals %>%
+  dplyr::summarise(mean = mean(Total_Pathogen_Abund), sd = sd(Total_Pathogen_Abund), .by = Habitat) %>%
   arrange()
-means.treatment.prune <- melt.prune %>%
-  summarise(mean = mean(Abundance), sd = sd(Abundance), .by = Treatment) %>%
+means.treatment.prune <- sample_totals %>%
+  dplyr::summarise(mean = mean(Total_Pathogen_Abund), sd = sd(Total_Pathogen_Abund), .by = Treatment) %>%
   arrange()
-means.sex.prune <- melt.prune %>%
-  summarise(mean = mean(Abundance), sd = sd(Abundance), .by = Sex) %>%
+means.sex.prune <- sample_totals %>%
+  dplyr::summarise(mean = mean(Total_Pathogen_Abund), sd = sd(Total_Pathogen_Abund), .by = Sex) %>%
   arrange()
 
 #save this output
 bind_rows(means.hab.prune, means.life.prune, means.treatment.prune, means.season.prune, means.sex.prune) -> means.pruned.output
 write.csv(means.pruned.output, here::here("output/means_pruned_pathogens.csv"))
 
+## means of just the 35 entos by groups
+means.life.treat <- sample_totals %>%
+  dplyr::summarise(
+    mean = mean(Total_Pathogen_Abund),
+    sd = sd(Total_Pathogen_Abund),
+    .by = c(Lifestage, Treatment)
+  )
+
+##save
+write.csv(means.life.treat, here::here("output/means_life_treatment_pruned.csv"))
 
 
 #we don't have a lot of replication but we can see if we can do stats (across all tick samples)
@@ -448,13 +496,12 @@ melt <- psmelt(ps.pathogens)
 melt %>%
   dplyr::select(Sample, Abundance, Treatment, Family, Season, Sex, Habitat, Lifestage) -> melt
 
-#look at distrbution
-hist(melt$Abundance) #definitely not normal
+
 
 #take average relative abundance between lifestages in forested habitat
 melt %>%
   filter(Habitat == "forested") %>%
-  summarise(mean = mean(Abundance), sd = sd(Abundance), .by = Lifestage) %>%
+  dplyr::summarise(mean = mean(Abundance), sd = sd(Abundance), .by = Lifestage) %>%
   arrange()
 
 ## let's compare mean relative abundance of entomopathogens by Lifestage, Habitat, Treatment, Sex, Season
@@ -480,40 +527,40 @@ dunn_Lifestage$var <- "lifestage"
 
 
 means.life <- melt %>%
-  summarise(mean = mean(Abundance), sd = sd(Abundance), .by = Lifestage) %>%
+  dplyr::summarise(mean = mean(Abundance), sd = sd(Abundance), .by = Lifestage) %>%
   arrange()
 means.season <- melt %>%
-  summarise(mean = mean(Abundance), sd = sd(Abundance), .by = Season) %>%
+  dplyr::summarise(mean = mean(Abundance), sd = sd(Abundance), .by = Season) %>%
   arrange()
 means.hab <- melt %>%
-  summarise(mean = mean(Abundance), sd = sd(Abundance), .by = Habitat) %>%
+  dplyr::summarise(mean = mean(Abundance), sd = sd(Abundance), .by = Habitat) %>%
   arrange()
 means.treatment<- melt %>%
-  summarise(mean = mean(Abundance), sd = sd(Abundance), .by = Treatment) %>%
+  dplyr::summarise(mean = mean(Abundance), sd = sd(Abundance), .by = Treatment) %>%
   arrange()
 means.sex<- melt %>%
-  summarise(mean = mean(Abundance), sd = sd(Abundance), .by = Sex) %>%
+  dplyr::summarise(mean = mean(Abundance), sd = sd(Abundance), .by = Sex) %>%
   arrange()
 
 #total relative abundance by lifestage by treatment
 total.abund.life.mowed <- melt %>%
   filter(Treatment == "mowed") %>%
-  summarise(total = sum(Abundance), .by = Lifestage, Treatment = "mowed") %>%
+  dplyr::summarise(total = sum(Abundance), .by = Lifestage, Treatment = "mowed") %>%
   arrange()
 
 total.abund.life.unmowed <- melt %>%
   filter(Treatment == "unmowed") %>%
-  summarise(total = sum(Abundance), .by = Lifestage, Treatment = "unmowed") %>%
+  dplyr::summarise(total = sum(Abundance), .by = Lifestage, Treatment = "unmowed") %>%
   arrange()
 
 total.abund.life.burned <- melt %>%
   filter(Treatment == "burned") %>%
-  summarise(total = sum(Abundance), .by = Lifestage, Treatment = "burned") %>%
+  dplyr::summarise(total = sum(Abundance), .by = Lifestage, Treatment = "burned") %>%
   arrange()
 
 total.abund.life.unmanaged <- melt %>%
   filter(Treatment == "unmanaged") %>%
-  summarise(total = sum(Abundance), .by = Lifestage, Treatment = "unmanaged") %>%
+  dplyr::summarise(total = sum(Abundance), .by = Lifestage, Treatment = "unmanaged") %>%
   arrange()
 
 #save output
